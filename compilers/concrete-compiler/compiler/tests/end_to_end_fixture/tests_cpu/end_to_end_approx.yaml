@@ -1,0 +1,218 @@
+description: approx-13-4-cleared_bits
+program: |
+  func.func @main(%input: !FHE.eint<13>) -> !FHE.eint<13> {
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %output = "FHE.apply_lookup_table"(%reduced, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  - inputs:
+    - scalar: 0
+    outputs:
+    - scalar: 0
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 2
+  - inputs:
+    - scalar: 15
+    outputs:
+    - scalar: 15
+---
+description: approx-13-4-upper
+program: |
+  func.func @main(%input: !FHE.eint<13>) -> !FHE.eint<13> {
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant 511: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %output = "FHE.apply_lookup_table"(%reduced, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  - inputs:
+    - scalar: 0
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 2
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 3
+  - inputs:
+    - scalar: 15
+    outputs:
+    - scalar: 0
+---
+description: approx-13-4-lower
+program: |
+  func.func @main(%input: !FHE.eint<13>) -> !FHE.eint<13> {
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant -383: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %output = "FHE.apply_lookup_table"(%reduced, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 0
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 15
+    outputs:
+    - scalar: 14
+---
+description: approx-13-4-afterTLU-upper
+program: |
+  func.func @main(%input: !FHE.eint<4>) -> !FHE.eint<13> {
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %input_bis = "FHE.apply_lookup_table"(%input, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input_bis, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant 383: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %output = "FHE.apply_lookup_table"(%reduced, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  - inputs:
+    - scalar: 0
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 2
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 3
+  - inputs:
+    - scalar: 15
+    outputs:
+    - scalar: 0
+---
+description: approx-13-4-afterTLU-lower
+program: |
+  func.func @main(%input: !FHE.eint<4>) -> !FHE.eint<13> {
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %input_bis = "FHE.apply_lookup_table"(%input, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input_bis, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant -383: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %output = "FHE.apply_lookup_table"(%reduced, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 0
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 15
+    outputs:
+    - scalar: 14
+---
+description: approx-13-4-afterTLU-upper-clipped
+program: |
+  func.func @main(%input: !FHE.eint<4>) -> !FHE.eint<13> {
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %tlu_clipped = arith.constant dense<[0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13]> : tensor<16xi64>
+    %input_bis = "FHE.apply_lookup_table"(%input, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input_bis, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant 383: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %offset = arith.constant 1: i5
+    %reduced_offset = "FHE.add_eint_int"(%reduced, %offset): (!FHE.eint<4>, i5) -> !FHE.eint<4>
+    %output = "FHE.apply_lookup_table"(%reduced_offset, %tlu_clipped) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  # 2 value are reserved for underflow/overflow so up to 13 intead of up to 15
+  - inputs:
+    - scalar: 0
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 2
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 3
+  - inputs:
+    - scalar: 13
+    outputs:
+    - scalar: 13
+---
+description: approx-13-4-afterTLU-lower-clipped
+program: |
+  func.func @main(%input: !FHE.eint<4>) -> !FHE.eint<13> {
+    %tlu = arith.constant dense<[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]> : tensor<16xi64>
+    %tlu_clipped = arith.constant dense<[0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13]> : tensor<16xi64>
+    %input_bis = "FHE.apply_lookup_table"(%input, %tlu) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    %shift = arith.constant 512: i14
+    %shifted = "FHE.mul_eint_int"(%input_bis, %shift): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %extra_noise = arith.constant -383: i14
+    %shifted_noisy = "FHE.add_eint_int"(%shifted, %extra_noise): (!FHE.eint<13>, i14) -> !FHE.eint<13>
+    %reduced = "FHE.reinterpret_precision"(%shifted_noisy) : (!FHE.eint<13>) -> !FHE.eint<4>
+    %offset = arith.constant 1: i5
+    %reduced_offset = "FHE.add_eint_int"(%reduced, %offset): (!FHE.eint<4>, i5) -> !FHE.eint<4>
+    %output = "FHE.apply_lookup_table"(%reduced_offset, %tlu_clipped) : (!FHE.eint<4>, tensor<16xi64>) -> !FHE.eint<13>
+    return %output : !FHE.eint<13>
+  }
+p-error: 6.3342483999973e-05
+tests:
+  # 2 value are reserved for underflow/overflow so up to 13 intead of up to 15
+  - inputs:
+    - scalar: 0
+    outputs:
+    - scalar: 0
+  - inputs:
+    - scalar: 1
+    outputs:
+    - scalar: 0
+  - inputs:
+    - scalar: 2
+    outputs:
+    - scalar: 1
+  - inputs:
+    - scalar: 13
+    outputs:
+    - scalar: 12
