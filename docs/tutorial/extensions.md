@@ -350,3 +350,157 @@ def is_vectors_same(x, y):
 
     return is_same
 ```
+
+
+## fhe.relu(value)
+
+Allows you to perform ReLU operation, with the same semantic as `x if x >= 0 else 0`:
+
+```python
+import numpy as np
+from concrete import fhe
+
+@fhe.compiler({"x": "encrypted"})
+def f(x):
+    return fhe.relu(x)
+
+inputset = [np.random.randint(-10, 10) for _ in range(10)]
+circuit = f.compile(inputset)
+
+assert circuit.encrypt_run_decrypt(0) == 0
+assert circuit.encrypt_run_decrypt(1) == 1
+assert circuit.encrypt_run_decrypt(-1) == 0
+assert circuit.encrypt_run_decrypt(-3) == 0
+assert circuit.encrypt_run_decrypt(5) == 5
+```
+
+ReLU extension can be converted in two different ways:
+- With a single TLU on the original bit-width.
+- With multiple TLUs on smaller bit-widths.
+
+For small bit-widths, the first one is better as it'll have a single TLU on a small bit-width.
+For big bit-widths, the second one is better as it won't have a TLU on a big bit-width.
+
+The decision between the two can be controlled with `relu_on_bits_threshold: int = 7` configuration option:
+- `relu_on_bits_threshold=5` means:
+  - 1-bit to 4-bits would be converted using the first way (i.e., using TLU)
+  - 5-bits and more would be converted using the second way (i.e., using bits)
+
+There is another option to customize the implementation `relu_on_bits_chunk_size: int = 2`:
+- `relu_on_bits_chunk_size=4` means:
+  - When using the second implementation:
+    - The input would be split to 4-bit chunks using [fhe.bits](../tutorial/bit_extraction.md), and then the ReLU would be applied to those chunks, which are then combined back.
+
+Here is a script showing how the execution time changes when changing these values:
+```python
+import os
+import random
+import time
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.collections import PolyCollection
+
+threshold = 7
+chunk_sizes = list(range(1, 7))
+bit_widths = list(range(1, 17))
+
+storage = "data.npy"
+if not os.path.isfile(storage):
+    from concrete import fhe
+
+    timings = {}
+    for chunk_size in chunk_sizes:
+        for bit_width in bit_widths:
+            title = f"{threshold=}, {chunk_size=}, {bit_width=}"
+
+            print()
+            print(title)
+            print("-" * len(title))
+
+            inputset = range(-2**(bit_width-1), 2**(bit_width-1))
+            configuration = fhe.Configuration(
+                enable_unsafe_features=True,
+                use_insecure_key_cache=True,
+                insecure_key_cache_location=".keys",
+                relu_on_bits_threshold=threshold,
+                relu_on_bits_chunk_size=chunk_size,
+            )
+
+            compiler = fhe.Compiler(lambda x: fhe.relu(x), {"x": "encrypted"})
+            circuit = compiler.compile(inputset, configuration)
+
+            circuit.keys.generate()
+
+            timing = []
+            for input in inputset if len(inputset) < 8 else random.sample(inputset, 8):
+                args = circuit.encrypt(input)
+
+                start = time.time()
+                result = circuit.run(args)
+                end = time.time()
+                timing.append((end - start) * 1000)
+
+                output = circuit.decrypt(result)
+                assert output == (input if input >= 0 else 0)
+            timings[(bit_width, chunk_size)] = np.average(timing)
+
+            print(f"Complexity: {circuit.complexity}")
+            print(f"Execution time: {timings[(bit_width, chunk_size)]:.3f}ms")
+
+        print()
+
+    data = np.zeros((len(chunk_sizes), len(bit_widths), 2))
+    for (bit_width, chunk_size), timing in timings.items():
+        data[chunk_sizes.index(chunk_size), bit_widths.index(bit_width)] = [bit_width, timing]
+
+    with open(storage, "wb") as f:
+        np.save(f, data)
+
+with open(storage, "rb") as f:
+    data = np.load(f)
+
+ax = plt.figure(figsize=(15, 12)).add_subplot(projection="3d", proj_type="ortho")
+ax.set(
+    xlabel="bit width",
+    xlim=(np.min(bit_widths) - 1, np.max(bit_widths) + 1),
+    ylabel="chunk size",
+    ylim=(np.min(chunk_sizes) - 1, np.max(chunk_sizes) + 1),
+    zlabel="execution time",
+    zlim=(0, data.max() * 1.1),
+)
+for chunk_size in chunk_sizes:
+    xs = bit_widths
+    ys = [chunk_size] * len(xs)
+    zs = [data[chunk_sizes.index(chunk_size), bit_widths.index(bit_width)][1] for bit_width in xs]
+    ax.scatter(xs, ys, zs)
+ax.view_init(elev=0.00, azim=-90.00)
+
+plt.title(f"{threshold=}")
+plt.legend([f"{chunk_size=}" for chunk_size in chunk_sizes])
+plt.xticks(bit_widths)
+plt.show()
+```
+
+{% hint style="info" %}
+You might need to run the script twice to avoid crashing when plotting.
+{% endhint %}
+
+The script will show the following figures:
+
+- when `threshold = 7`:
+![](../_static/tutorials/relu/threshold7.png)
+
+- when `threshold = 9`:
+  ![](../_static/tutorials/relu/threshold9.png)
+
+- when `threshold = 5`:
+  ![](../_static/tutorials/relu/threshold5.png)
+
+{% hint style="info" %}
+The default values of these options are set based on simple circuits. How they affect performance will depend on the circuit, so play around with them to get the most out of this extension.
+{% endhint %}
+
+{% hint style="warning" %}
+Conversion with the second method (i.e., using chunks) only works in `Native` encoding, which is usually selected when all table lookups in the circuit are below or equal to 8 bits.
+{% endhint %}
