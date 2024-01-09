@@ -391,68 +391,49 @@ There is another option to customize the implementation `relu_on_bits_chunk_size
   - When using the second implementation:
     - The input would be split to 4-bit chunks using [fhe.bits](../tutorial/bit_extraction.md), and then the ReLU would be applied to those chunks, which are then combined back.
 
-Here is a script showing how the execution time changes when changing these values:
+Here is a script showing the execution cost is impacted time changes when changing these values:
 ```python
 import os
-import random
-import time
 
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.collections import PolyCollection
 
-threshold = 7
-chunk_sizes = list(range(1, 7))
-bit_widths = list(range(1, 17))
+chunk_sizes = np.array(range(1, 5), dtype=int)
+bit_widths = np.array(range(5, 17), dtype=int)
 
 storage = "data.npy"
 if not os.path.isfile(storage):
+    data = []
     from concrete import fhe
+    conf_baseline = fhe.Configuration(
+        parameter_selection_strategy=fhe.ParameterSelectionStrategy.MONO,
+        relu_on_bits_threshold=17,
+        relu_on_bits_chunk_size=1,
+    )
+    for bit_width in bit_widths:
+        print(f"{bit_width}:")
+        inputset = range(-2**(bit_width-1), 2**(bit_width-1))
+        compiler = fhe.Compiler(lambda x: fhe.relu(fhe.relu(x)), {"x": "encrypted"})
+        # compiler = fhe.Compiler(lambda x: fhe.relu(x), {"x": "encrypted"})
+        circuit = compiler.compile(inputset, conf_baseline)
+        print(f"{circuit.complexity} # baseline")
+        data += [(bit_width, 0, circuit.complexity)]
+        for chunk_size in chunk_sizes:
+            title = f"{bit_width=}, {chunk_size=}"
 
-    timings = {}
-    for chunk_size in chunk_sizes:
-        for bit_width in bit_widths:
-            title = f"{threshold=}, {chunk_size=}, {bit_width=}"
-
-            print()
-            print(title)
-            print("-" * len(title))
-
-            inputset = range(-2**(bit_width-1), 2**(bit_width-1))
-            configuration = fhe.Configuration(
-                enable_unsafe_features=True,
-                use_insecure_key_cache=True,
-                insecure_key_cache_location=".keys",
-                relu_on_bits_threshold=threshold,
-                relu_on_bits_chunk_size=chunk_size,
+            conf = fhe.Configuration(
+                parameter_selection_strategy=fhe.ParameterSelectionStrategy.MULTI,
+                relu_on_bits_threshold=0,
+                relu_on_bits_chunk_size=int(chunk_size),
             )
+            circuit = compiler.compile(inputset, conf)
 
-            compiler = fhe.Compiler(lambda x: fhe.relu(x), {"x": "encrypted"})
-            circuit = compiler.compile(inputset, configuration)
-
-            circuit.keys.generate()
-
-            timing = []
-            for input in inputset if len(inputset) < 8 else random.sample(inputset, 8):
-                args = circuit.encrypt(input)
-
-                start = time.time()
-                result = circuit.run(args)
-                end = time.time()
-                timing.append((end - start) * 1000)
-
-                output = circuit.decrypt(result)
-                assert output == (input if input >= 0 else 0)
-            timings[(bit_width, chunk_size)] = np.average(timing)
-
-            print(f"Complexity: {circuit.complexity}")
-            print(f"Execution time: {timings[(bit_width, chunk_size)]:.3f}ms")
+            print(f"{circuit.complexity} # chunk_size = {chunk_size}")
+            data += [(bit_width, chunk_size, circuit.complexity)]
 
         print()
 
-    data = np.zeros((len(chunk_sizes), len(bit_widths), 2))
-    for (bit_width, chunk_size), timing in timings.items():
-        data[chunk_sizes.index(chunk_size), bit_widths.index(bit_width)] = [bit_width, timing]
+    data = np.array(data)
 
     with open(storage, "wb") as f:
         np.save(f, data)
@@ -460,25 +441,31 @@ if not os.path.isfile(storage):
 with open(storage, "rb") as f:
     data = np.load(f)
 
-ax = plt.figure(figsize=(15, 12)).add_subplot(projection="3d", proj_type="ortho")
-ax.set(
-    xlabel="bit width",
-    xlim=(np.min(bit_widths) - 1, np.max(bit_widths) + 1),
-    ylabel="chunk size",
-    ylim=(np.min(chunk_sizes) - 1, np.max(chunk_sizes) + 1),
-    zlabel="execution time",
-    zlim=(0, data.max() * 1.1),
-)
-for chunk_size in chunk_sizes:
-    xs = bit_widths
-    ys = [chunk_size] * len(xs)
-    zs = [data[chunk_sizes.index(chunk_size), bit_widths.index(bit_width)][1] for bit_width in xs]
-    ax.scatter(xs, ys, zs)
-ax.view_init(elev=0.00, azim=-90.00)
+print(data)
 
-plt.title(f"{threshold=}")
-plt.legend([f"{chunk_size=}" for chunk_size in chunk_sizes])
+plt.title(f"ReLU using single TLU or multiples TLUs")
+plt.xlabel("Input/Output precision")
+plt.ylabel("Cost")
+
+for i, chunk_size in enumerate([0] + list(chunk_sizes)):
+    costs = [
+        cost
+        for _, chunk_size_, cost in data
+        if chunk_size_ == chunk_size
+    ]
+    print(costs)
+    print(chunk_size, costs)
+    assert len(bit_widths) == len(costs)
+    label = "Single TLU" if i == 0 else f"Bits extract + multiples {chunk_size + 1} bits TLUs"
+    width_bar = 0.8 / (len(chunk_sizes) + 1)
+    if i == 0:
+        plt.hlines(costs, bit_widths - 0.45, bit_widths + 0.45, label=label, linestyle="--")
+    else:
+        plt.bar(np.array(bit_widths) + width_bar * (i - (len(chunk_sizes) + 1) / 2), height=costs, width=width_bar, label=label)
+
 plt.xticks(bit_widths)
+plt.legend(loc="upper left")
+
 plt.show()
 ```
 
@@ -486,16 +473,9 @@ plt.show()
 You might need to run the script twice to avoid crashing when plotting.
 {% endhint %}
 
-The script will show the following figures:
+The script will show the following figure:
 
-- when `threshold = 7`:
-![](../_static/tutorials/relu/threshold7.png)
-
-- when `threshold = 9`:
-  ![](../_static/tutorials/relu/threshold9.png)
-
-- when `threshold = 5`:
-  ![](../_static/tutorials/relu/threshold5.png)
+![](../_static/tutorials/relu/configuration_and_cost)
 
 {% hint style="info" %}
 The default values of these options are set based on simple circuits. How they affect performance will depend on the circuit, so play around with them to get the most out of this extension.
